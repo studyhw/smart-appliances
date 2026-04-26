@@ -49,7 +49,13 @@ export interface OrderItem {
 }
 
 export interface Order {
+  /** 业务订单号，与后端 orderNo 一致；路由与接口均以该字段为主键 */
   id: string;
+  orderNo: string;
+  /** 数据库自增 ID，仅管理端或兼容旧链接时使用 */
+  numericId?: number;
+  /** 用户 Firebase uid（后端附加），便于管理端按账号检索 */
+  userUid?: string;
   userId: string;
   items: OrderItem[];
   totalAmount: number;

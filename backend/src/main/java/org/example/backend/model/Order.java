@@ -1,7 +1,6 @@
 package org.example.backend.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -41,6 +40,10 @@ public class Order {
 
     @OneToMany(cascade = CascadeType.ALL, mappedBy = "order", fetch = FetchType.EAGER)
     private List<OrderItem> items;
+
+    /** 仅用于 API 展示/检索，不入库 */
+    @Transient
+    private String userUid;
 
     public Long getId() {
         return id;
@@ -128,6 +131,14 @@ public class Order {
 
     public void setItems(List<OrderItem> items) {
         this.items = items;
+    }
+
+    public String getUserUid() {
+        return userUid;
+    }
+
+    public void setUserUid(String userUid) {
+        this.userUid = userUid;
     }
 
     public enum OrderStatus {

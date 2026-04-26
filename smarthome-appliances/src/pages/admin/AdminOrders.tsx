@@ -57,11 +57,15 @@ export function AdminOrders() {
       const matchesStatus = statusFilter === 'all' || o.status === statusFilter;
       // 处理搜索词：去掉#号，转小写
       const normalizedSearch = searchTerm.toLowerCase().replace(/^#/, '');
-      // 支持搜索完整订单号或后8位
-      const orderIdMatch = o.id.toLowerCase().includes(normalizedSearch) || 
-                          o.id.slice(-8).toLowerCase().includes(normalizedSearch);
+      const orderNo = (o.orderNo || o.id).toLowerCase();
+      const orderIdMatch =
+        orderNo.includes(normalizedSearch) ||
+        orderNo.slice(-8).includes(normalizedSearch);
+      const numericMatch =
+        o.numericId != null && String(o.numericId).includes(normalizedSearch);
       const userIdMatch = o.userId.toLowerCase().includes(normalizedSearch);
-      const matchesSearch = orderIdMatch || userIdMatch;
+      const userUidMatch = (o.userUid && o.userUid.toLowerCase().includes(normalizedSearch)) || false;
+      const matchesSearch = orderIdMatch || numericMatch || userIdMatch || userUidMatch;
       return matchesStatus && matchesSearch;
     })
     .sort((a, b) => {
@@ -118,7 +122,7 @@ export function AdminOrders() {
           <Search className="absolute left-4 top-3 text-gray-400" size={20} />
           <input
             type="text"
-            placeholder="搜索订单 ID 或用户 ID..."
+            placeholder="搜索订单号、数据库订单 ID 或用户 UID..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full bg-gray-50 border-none rounded-xl py-2.5 pl-12 pr-4 focus:ring-2 focus:ring-indigo-500 transition-all"
@@ -172,11 +176,13 @@ export function AdminOrders() {
               {currentOrders.map((order) => (
                 <tr key={order.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-8 py-4">
-                    <div className="font-mono text-sm font-bold text-gray-900">#{order.id.slice(-8).toUpperCase()}</div>
+                    <div className="font-mono text-sm font-bold text-gray-900">#{(order.orderNo || order.id).slice(-8).toUpperCase()}</div>
                     <div className="text-xs text-gray-400">{order.items.length} 件商品</div>
                   </td>
                   <td className="px-8 py-4">
-                    <div className="text-sm text-gray-900 font-medium">用户 {order.userId.slice(-6)}</div>
+                    <div className="text-sm text-gray-900 font-medium" title={order.userUid || order.userId}>
+                      用户 {(order.userUid || order.userId).slice(-6)}
+                    </div>
                   </td>
                   <td className="px-8 py-4 font-bold text-gray-900">
                     {formatPrice(order.totalAmount)}

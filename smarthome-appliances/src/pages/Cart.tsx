@@ -123,7 +123,6 @@ export function Cart() {
         return;
       }
     }
-        userId: user.id.toString(), // 使用数据库自增 ID (user.id) 而非 uid
     setCheckingOut(true);
     try {
       const orderData = {

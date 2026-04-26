@@ -6,6 +6,7 @@ import {
   ListTree, 
   ShoppingBag, 
   BarChart3,
+  MessageSquare,
   Users, 
   ArrowLeft
 } from 'lucide-react';
@@ -25,6 +26,7 @@ export function AdminLayout() {
     { icon: Package, label: '商品管理', path: '/admin/products' },
     { icon: ListTree, label: '分类管理', path: '/admin/categories' },
     { icon: ShoppingBag, label: '订单管理', path: '/admin/orders' },
+    { icon: MessageSquare, label: '评论管理', path: '/admin/reviews' },
     { icon: Users, label: '用户管理', path: '/admin/users' },
   ];
 

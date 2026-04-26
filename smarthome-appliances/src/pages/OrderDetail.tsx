@@ -158,7 +158,7 @@ export function OrderDetail() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-black text-gray-900">订单详情</h1>
-          <p className="text-gray-400 mt-1 font-mono">订单号: {order.id}</p>
+          <p className="text-gray-400 mt-1 font-mono">订单号: {order.orderNo || order.id}</p>
         </div>
         <div className={`flex items-center gap-2 px-4 py-2 rounded-2xl ${statusInfo.bg} ${statusInfo.color} font-bold`}>
           <statusInfo.icon size={20} />

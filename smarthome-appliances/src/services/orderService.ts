@@ -33,13 +33,53 @@ const saveLocalCarts = (carts: Record<string, Cart>) => {
 };
 
 const getLocalOrders = (): Order[] => {
-  const orders = localStorage.getItem(ORDERS_KEY);
-  return orders ? JSON.parse(orders) : [];
+  const raw = localStorage.getItem(ORDERS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as any[];
+    return parsed.map((o) => ({
+      ...o,
+      id: o.id ?? o.orderNo,
+      orderNo: o.orderNo ?? o.id
+    }));
+  } catch {
+    return [];
+  }
 };
 
 const saveLocalOrders = (orders: Order[]) => {
   localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
 };
+
+/** 后端自增 ID 形态的字符串（仅数字） */
+const isNumericDbId = (s: string) => /^\d+$/.test(s);
+
+function mapBackendOrder(o: any): Order {
+  const hasOrderNo = o.orderNo != null && String(o.orderNo).trim() !== '';
+  const orderNo = hasOrderNo ? String(o.orderNo).trim() : String(o.id ?? '');
+  const uid = o.userUid != null ? String(o.userUid) : String(o.userId);
+  const nid = typeof o.id === 'number' ? o.id : Number(o.id);
+  return {
+    id: orderNo,
+    orderNo,
+    numericId: Number.isFinite(nid) ? nid : undefined,
+    userUid: o.userUid != null ? String(o.userUid) : undefined,
+    userId: uid,
+    totalAmount: parseFloat(o.totalAmount),
+    status: o.status,
+    shippingAddress: o.shippingAddress,
+    recipientName: o.recipientName,
+    phoneNumber: o.phoneNumber,
+    paymentMethod: o.paymentMethod,
+    createdAt: o.createdAt,
+    items: (o.items || []).map((i: any) => ({
+      productId: i.productId.toString(),
+      quantity: i.quantity,
+      priceAtPurchase: parseFloat(i.priceAtPurchase),
+      name: i.name
+    }))
+  };
+}
 
 export const orderService = {
   // Cart
@@ -125,7 +165,7 @@ export const orderService = {
   },
 
   // Orders
-  async createOrder(order: Omit<Order, 'id' | 'createdAt'>) {
+  async createOrder(order: Omit<Order, 'id' | 'createdAt' | 'orderNo'>) {
     try {
       // 1. 将前端数据格式转换为后端期望的格式
       const backendOrder = {
@@ -152,27 +192,36 @@ export const orderService = {
       });
 
       if (response.code === 200) {
-        // 3. 清空购物车
+        const data = response.data;
+        const orderNo = data?.orderNo != null ? String(data.orderNo) : '';
+        if (!orderNo) {
+          throw new Error('服务器未返回订单号，无法完成下单，请重试');
+        }
         await this.updateCart(order.userId, []);
-        // 返回 orderNo 作为订单ID，与订单列表保持一致
-        return response.data.orderNo || response.data.id.toString();
+        // 统一使用业务订单号 orderNo，避免与数据库自增 id 混用导致支付/后台查询失败
+        return orderNo;
       }
       throw new Error(response.message || '创建订单失败');
     } catch (error) {
-      console.warn('后端创建订单失败，尝试回退到本地存储:', error);
-      
-      // 回退方案：使用本地存储
+      const msg = (error as Error).message || '';
+      // apiRequest 在 HTTP 非 2xx 时会抛出 `HTTP 403: ...`，此类不应写入本地假订单
+      if (/^HTTP \d+/.test(msg)) {
+        console.error('创建订单失败:', error);
+        throw error;
+      }
+      console.warn('后端不可达，使用本地暂存订单:', error);
       const orders = getLocalOrders();
+      const localId = Math.random().toString(36).substring(2, 11);
       const newOrder: Order = {
         ...order,
-        id: Math.random().toString(36).substring(2, 11),
+        id: localId,
+        orderNo: localId,
         createdAt: new Date().toISOString()
       };
       orders.push(newOrder);
       saveLocalOrders(orders);
-      
       await this.updateCart(order.userId, []);
-      return newOrder.id;
+      return newOrder.orderNo;
     }
   },
 
@@ -186,26 +235,10 @@ export const orderService = {
       
       const response = await apiRequest(url);
       if (response.code === 200) {
-        const backendOrders: Order[] = response.data.map((o: any) => ({
-          id: o.orderNo || o.id.toString(), // 优先使用 orderNo 作为订单ID
-          userId: o.userId.toString(),
-          totalAmount: parseFloat(o.totalAmount),
-          status: o.status,
-          shippingAddress: o.shippingAddress,
-          recipientName: o.recipientName,
-          phoneNumber: o.phoneNumber,
-          paymentMethod: o.paymentMethod,
-          createdAt: o.createdAt,
-          items: o.items.map((i: any) => ({
-            productId: i.productId.toString(),
-            quantity: i.quantity,
-            priceAtPurchase: parseFloat(i.priceAtPurchase),
-            name: i.name
-          }))
-        }));
+        const backendOrders: Order[] = response.data.map((o: any) => mapBackendOrder(o));
 
         // 合并本地回退订单，避免“后端有响应但本地待支付订单消失”
-        const normalizedBackendIds = new Set(backendOrders.map(o => o.id));
+        const normalizedBackendIds = new Set(backendOrders.map(o => o.orderNo));
         const localFallbackOrders = (userId ? localOrders.filter(o => o.userId === userId) : localOrders)
           .filter(o => !normalizedBackendIds.has(o.id));
         return [...backendOrders, ...localFallbackOrders]
@@ -224,8 +257,10 @@ export const orderService = {
 
   async updateOrderStatus(id: string, status: OrderStatus) {
     try {
-      // 使用 orderNo 更新状态（前端 id 实际上是 orderNo）
-      const response = await apiRequest(`${API_BASE_URL}/orders/by-order-no/${id}/status?status=${status}`, {
+      const path = isNumericDbId(id)
+        ? `${API_BASE_URL}/orders/${id}/status?status=${status}`
+        : `${API_BASE_URL}/orders/by-order-no/${encodeURIComponent(id)}/status?status=${status}`;
+      const response = await apiRequest(path, {
         method: 'PUT'
       });
       
@@ -248,8 +283,10 @@ export const orderService = {
 
   async updateOrder(id: string, data: Partial<Order>) {
     try {
-      // 使用 orderNo 更新订单信息（前端 id 实际上是 orderNo）
-      const response = await apiRequest(`${API_BASE_URL}/orders/by-order-no/${id}`, {
+      const path = isNumericDbId(id)
+        ? `${API_BASE_URL}/orders/${id}/details`
+        : `${API_BASE_URL}/orders/by-order-no/${encodeURIComponent(id)}`;
+      const response = await apiRequest(path, {
         method: 'PUT',
         body: JSON.stringify(data)
       });
@@ -271,27 +308,12 @@ export const orderService = {
 
   async getOrderById(id: string): Promise<Order | null> {
     try {
-      // 使用 orderNo 查询订单（前端 id 实际上是 orderNo）
-      const response = await apiRequest(`${API_BASE_URL}/orders/by-order-no/${id}`);
+      const url = isNumericDbId(id)
+        ? `${API_BASE_URL}/orders/${id}`
+        : `${API_BASE_URL}/orders/by-order-no/${encodeURIComponent(id)}`;
+      const response = await apiRequest(url);
       if (response.code === 200) {
-        const o = response.data;
-        return {
-          id: o.orderNo || o.id.toString(), // 优先使用 orderNo 作为订单ID
-          userId: o.userId.toString(),
-          totalAmount: parseFloat(o.totalAmount),
-          status: o.status,
-          shippingAddress: o.shippingAddress,
-          recipientName: o.recipientName,
-          phoneNumber: o.phoneNumber,
-          paymentMethod: o.paymentMethod,
-          createdAt: o.createdAt,
-          items: o.items.map((i: any) => ({
-            productId: i.productId.toString(),
-            quantity: i.quantity,
-            priceAtPurchase: parseFloat(i.priceAtPurchase),
-            name: i.name
-          }))
-        };
+        return mapBackendOrder(response.data);
       }
     } catch (error) {
       console.warn('无法从后端获取订单详情:', error);
@@ -303,8 +325,10 @@ export const orderService = {
 
   async payOrder(id: string, paymentMethod: 'wechat' | 'alipay' | 'bank_card') {
     try {
-      // 使用 orderNo 更新支付状态（前端 id 实际上是 orderNo）
-      const response = await apiRequest(`${API_BASE_URL}/orders/by-order-no/${id}/status?status=paid&paymentMethod=${paymentMethod}`, {
+      const path = isNumericDbId(id)
+        ? `${API_BASE_URL}/orders/${id}/status?status=paid&paymentMethod=${paymentMethod}`
+        : `${API_BASE_URL}/orders/by-order-no/${encodeURIComponent(id)}/status?status=paid&paymentMethod=${paymentMethod}`;
+      const response = await apiRequest(path, {
         method: 'PUT'
       });
       

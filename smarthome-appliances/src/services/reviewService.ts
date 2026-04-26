@@ -101,5 +101,37 @@ export const reviewService = {
     if (reviews.length === 0) return 0;
     const sum = reviews.reduce((acc, r) => acc + r.rating, 0);
     return parseFloat((sum / reviews.length).toFixed(1));
+  },
+
+  /** 管理后台：全部评论 */
+  async getAllReviewsForAdmin(page: number = 1, pageSize: number = 10): Promise<{list: Review[], total: number, page: number, pageSize: number, totalPages: number}> {
+    const response = await apiRequest(`${API_BASE_URL}/reviews/admin/list?page=${page}&pageSize=${pageSize}`);
+    if (response.code === 200 && response.data) {
+      return {
+        list: response.data.list.map((r: any) => ({
+          id: r.id.toString(),
+          productId: r.productId.toString(),
+          userId: r.userId.toString(),
+          userName: r.userName || `用户${r.userId}`,
+          rating: r.rating,
+          comment: r.comment || '',
+          createdAt: r.createdAt
+        })),
+        total: response.data.total,
+        page: response.data.page,
+        pageSize: response.data.pageSize,
+        totalPages: response.data.totalPages
+      };
+    }
+    throw new Error(response.message || '获取评论列表失败');
+  },
+
+  async deleteReview(reviewId: string): Promise<void> {
+    const response = await apiRequest(`${API_BASE_URL}/reviews/admin/${reviewId}`, {
+      method: 'DELETE'
+    });
+    if (response.code !== 200) {
+      throw new Error(response.message || '删除失败');
+    }
   }
 };

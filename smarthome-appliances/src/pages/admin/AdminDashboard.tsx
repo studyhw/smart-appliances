@@ -249,8 +249,8 @@ export function AdminDashboard() {
             <tbody className="divide-y divide-gray-100">
               {(orders || []).slice(0, 5).map((order) => (
                 <tr key={order.id} className="hover:bg-gray-50 transition-colors">
-                  <td className="px-8 py-4 font-mono text-sm text-gray-500">#{order.id ? order.id.slice(-6) : '---'}</td>
-                  <td className="px-8 py-4 font-medium text-gray-900">用户 {order.userId ? order.userId.slice(-4) : '---'}</td>
+                  <td className="px-8 py-4 font-mono text-sm text-gray-500">#{(order.orderNo || order.id) ? (order.orderNo || order.id).slice(-6) : '---'}</td>
+                  <td className="px-8 py-4 font-medium text-gray-900">用户 {(order.userUid || order.userId) ? (order.userUid || order.userId).slice(-4) : '---'}</td>
                   <td className="px-8 py-4 font-bold text-gray-900">{formatPrice(order.totalAmount || 0)}</td>
                   <td className="px-8 py-4">
                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
